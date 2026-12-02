@@ -177,8 +177,12 @@ if(ZEPHCORE_PLATFORM STREQUAL "esp32")
     # module patch is needed. Every role, observers included: 80 MHz is the
     # lowest clock WiFi runs at and carries WiFi + TLS + MQTT
     # (devdocs/lld/13-power-management.md, section 12).
-    zephcore_add_overlay(${_zc}/esp32_cpu_80mhz.overlay)
-    message(STATUS "  ESP32 CPU: 80 MHz")
+    # The ESP32-P4 has no 80 MHz setting (pre-v3 silicon: 90/180/360 MHz);
+    # it keeps its board's clock.
+    if(NOT BOARD MATCHES "/esp32p4/")
+        zephcore_add_overlay(${_zc}/esp32_cpu_80mhz.overlay)
+        message(STATUS "  ESP32 CPU: 80 MHz")
+    endif()
 
     # SoC temperature sensor (MCU temperature in telemetry, image-calibration
     # drift on LR11xx/LR2021): every role, every SoC that has the node. The
