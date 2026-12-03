@@ -1,0 +1,5 @@
+# ZephCore board manifest — schema in zephcore/scripts/board_manifest.py
+target: why2025_badge/esp32p4/hpcore
+capabilities:
+  wifi: false
+  ble_ota: false

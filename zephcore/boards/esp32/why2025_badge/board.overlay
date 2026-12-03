@@ -1,0 +1,189 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * WHY2025 badge: the SX1262 behind the C6, flash layout, filesystem,
+ * keyboard.
+ *
+ * Radio (Ra-01SH) on the C6, driven from the P4 over the C6 link: UART1 to
+ * the C6's UART0 at 2 Mbaud, the C6's GPIO0 on P4 GPIO14 as interrupt line
+ * (same as the why2025-lora snippet of why2025-zephyr). BUSY and DIO1 are
+ * not connected on the badge: virtual pins 31 and 30 of the C6 firmware.
+ */
+
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <zephyr/dt-bindings/input/keymap.h>
+
+/ {
+	aliases {
+		lora0 = &lora;
+	};
+
+	chosen {
+		zephyr,settings-partition = &storage_partition;
+	};
+};
+
+&uart_c6 {
+	current-speed = <2000000>;
+
+	c6_link: c6-link {
+		compatible = "badgeteam,why2025-c6-link";
+		int-gpios = <&gpio0 14 GPIO_ACTIVE_HIGH>;
+
+		c6_gpio: gpio {
+			compatible = "badgeteam,why2025-c6-gpio";
+			gpio-controller;
+			#gpio-cells = <2>;
+		};
+
+		c6_spi: spi {
+			compatible = "badgeteam,why2025-c6-spi";
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			lora: lora@0 {
+				compatible = "semtech,sx1262";
+				reg = <0>;
+				spi-max-frequency = <8000000>;
+				reset-gpios = <&c6_gpio 1 GPIO_ACTIVE_LOW>;
+				busy-gpios = <&c6_gpio 31 GPIO_ACTIVE_HIGH>;
+				dio1-gpios = <&c6_gpio 30 GPIO_ACTIVE_HIGH>;
+				dio2-tx-enable;
+			};
+		};
+	};
+};
+
+/*
+ * 16 MB: one 7.75 MB app slot is plenty for a companion; the second slot's
+ * space becomes the LittleFS volume (identity, prefs, contacts). BLE bonds
+ * stay in storage_partition (NVS).
+ */
+/delete-node/ &slot1_partition;
+
+&flash0 {
+	partitions {
+		lfs_partition: partition@7e0000 {
+			compatible = "zephyr,mapped-partition";
+			label = "lfs";
+			reg = <0x7e0000 0x100000>;
+		};
+	};
+};
+
+#include "../../common/filesystem.dtsi"
+
+/*
+ * The QWERTY keyboard as ZephCore key codes: printable keys as ASCII with a
+ * Shift layer, the rest as INPUT_KEY_* (the board's own input-keymap would
+ * report letters as INPUT_KEY_A..Z). The symbol keys (square, triangle,
+ * cross, circle, cloud, diamond) stay F1-F6.
+ */
+#define KA(c) (0x300 + (c))
+/* Zephyr has no Fn key code; this is Linux's KEY_FN, as in the board */
+#define WHY2025_KEY_FN 0x1d0
+
+&keyboard {
+	/delete-node/ keymap;
+
+	ascii-keymap {
+		compatible = "zephcore,ascii-keymap";
+		row-size = <8>;
+		col-size = <10>;
+		keymap = <
+			MATRIX_KEY(0, 0, INPUT_KEY_ESC)
+			MATRIX_KEY(0, 1, INPUT_KEY_F1)
+			MATRIX_KEY(0, 2, INPUT_KEY_F2)
+			MATRIX_KEY(0, 3, INPUT_KEY_F3)
+			MATRIX_KEY(0, 4, INPUT_KEY_F4)
+			MATRIX_KEY(0, 5, INPUT_KEY_F5)
+			MATRIX_KEY(0, 6, INPUT_KEY_F6)
+			MATRIX_KEY(0, 7, INPUT_KEY_BACKSPACE)
+			MATRIX_KEY(0, 8, KA('0'))
+			MATRIX_KEY(0, 9, KA('-'))
+			MATRIX_KEY(1, 0, KA('`'))
+			MATRIX_KEY(1, 1, KA('1'))
+			MATRIX_KEY(1, 2, KA('2'))
+			MATRIX_KEY(1, 3, KA('3'))
+			MATRIX_KEY(1, 4, KA('4'))
+			MATRIX_KEY(1, 5, KA('5'))
+			MATRIX_KEY(1, 6, KA('6'))
+			MATRIX_KEY(1, 7, KA('7'))
+			MATRIX_KEY(1, 8, KA('8'))
+			MATRIX_KEY(1, 9, KA('9'))
+			MATRIX_KEY(2, 0, INPUT_KEY_TAB)
+			MATRIX_KEY(2, 1, KA('q'))
+			MATRIX_KEY(2, 2, KA('w'))
+			MATRIX_KEY(2, 3, KA('e'))
+			MATRIX_KEY(2, 4, KA('r'))
+			MATRIX_KEY(2, 5, KA('t'))
+			MATRIX_KEY(2, 6, KA('y'))
+			MATRIX_KEY(2, 7, KA('u'))
+			MATRIX_KEY(2, 8, KA('i'))
+			MATRIX_KEY(2, 9, KA('o'))
+			MATRIX_KEY(3, 0, WHY2025_KEY_FN)
+			MATRIX_KEY(3, 1, KA('a'))
+			MATRIX_KEY(3, 2, KA('s'))
+			MATRIX_KEY(3, 3, KA('d'))
+			MATRIX_KEY(3, 4, KA('f'))
+			MATRIX_KEY(3, 5, KA('g'))
+			MATRIX_KEY(3, 6, KA('h'))
+			MATRIX_KEY(3, 7, KA('j'))
+			MATRIX_KEY(3, 8, KA('k'))
+			MATRIX_KEY(3, 9, KA('l'))
+			MATRIX_KEY(4, 0, INPUT_KEY_LEFTSHIFT)
+			MATRIX_KEY(4, 1, KA('z'))
+			MATRIX_KEY(4, 2, KA('x'))
+			MATRIX_KEY(4, 3, KA('c'))
+			MATRIX_KEY(4, 4, KA('v'))
+			MATRIX_KEY(4, 5, KA('b'))
+			MATRIX_KEY(4, 6, KA('n'))
+			MATRIX_KEY(4, 7, KA('m'))
+			MATRIX_KEY(4, 8, KA(','))
+			MATRIX_KEY(4, 9, KA('.'))
+			MATRIX_KEY(5, 0, INPUT_KEY_LEFT)
+			MATRIX_KEY(5, 1, INPUT_KEY_DOWN)
+			MATRIX_KEY(5, 2, INPUT_KEY_RIGHT)
+			MATRIX_KEY(5, 3, KA('/'))
+			MATRIX_KEY(5, 4, INPUT_KEY_UP)
+			MATRIX_KEY(5, 5, INPUT_KEY_RIGHTSHIFT)
+			MATRIX_KEY(5, 6, KA(';'))
+			MATRIX_KEY(5, 7, KA(0x27))	/* ' */
+			MATRIX_KEY(5, 8, INPUT_KEY_ENTER)
+			MATRIX_KEY(5, 9, KA('='))
+			MATRIX_KEY(6, 0, INPUT_KEY_LEFTCTRL)
+			MATRIX_KEY(6, 1, INPUT_KEY_LEFTMETA)
+			MATRIX_KEY(6, 2, INPUT_KEY_LEFTALT)
+			MATRIX_KEY(6, 3, KA(0x5c))	/* \ */
+			MATRIX_KEY(6, 4, KA(' '))
+			MATRIX_KEY(6, 5, KA(' '))
+			MATRIX_KEY(6, 6, KA(' '))
+			MATRIX_KEY(6, 7, INPUT_KEY_RIGHTALT)
+			MATRIX_KEY(6, 8, KA('p'))
+			MATRIX_KEY(6, 9, KA('['))
+			MATRIX_KEY(7, 9, KA(']'))
+		>;
+		shift-keymap = <
+			MATRIX_KEY(0, 8, KA(')'))
+			MATRIX_KEY(0, 9, KA('_'))
+			MATRIX_KEY(1, 0, KA('~'))
+			MATRIX_KEY(1, 1, KA('!'))
+			MATRIX_KEY(1, 2, KA('@'))
+			MATRIX_KEY(1, 3, KA('#'))
+			MATRIX_KEY(1, 4, KA('$'))
+			MATRIX_KEY(1, 5, KA('%'))
+			MATRIX_KEY(1, 6, KA('^'))
+			MATRIX_KEY(1, 7, KA('&'))
+			MATRIX_KEY(1, 8, KA('*'))
+			MATRIX_KEY(1, 9, KA('('))
+			MATRIX_KEY(4, 8, KA('<'))
+			MATRIX_KEY(4, 9, KA('>'))
+			MATRIX_KEY(5, 3, KA('?'))
+			MATRIX_KEY(5, 6, KA(':'))
+			MATRIX_KEY(5, 7, KA(0x22))	/* " */
+			MATRIX_KEY(5, 9, KA('+'))
+			MATRIX_KEY(6, 3, KA('|'))
+			MATRIX_KEY(6, 9, KA('{'))
+			MATRIX_KEY(7, 9, KA('}'))
+		>;
+	};
+};
