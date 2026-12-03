@@ -12,9 +12,16 @@ cmake_minimum_required(VERSION 3.20.0)
 # Implemented in cmake/zephyr_patches.cmake and cmake/zephyr_new_files.cmake,
 # included below and from sysbuild/CMakeLists.txt.
 
-# Resolve target directories before find_package(Zephyr)
-get_filename_component(ZEPHYR_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../zephyr ABSOLUTE)
-get_filename_component(MODULES_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../modules ABSOLUTE)
+# Resolve target directories before find_package(Zephyr): the Zephyr tree
+# west build points ZEPHYR_BASE at, with the modules next to it (a workspace
+# where this repository is not the top), else this repository's layout.
+if(DEFINED ENV{ZEPHYR_BASE})
+  get_filename_component(ZEPHYR_DIR $ENV{ZEPHYR_BASE} ABSOLUTE)
+  get_filename_component(MODULES_DIR ${ZEPHYR_DIR}/../modules ABSOLUTE)
+else()
+  get_filename_component(ZEPHYR_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../zephyr ABSOLUTE)
+  get_filename_component(MODULES_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../modules ABSOLUTE)
+endif()
 
 # Apply patches, then copy new files into the Zephyr tree.
 # Both are shared with sysbuild/CMakeLists.txt, which must do the same before
