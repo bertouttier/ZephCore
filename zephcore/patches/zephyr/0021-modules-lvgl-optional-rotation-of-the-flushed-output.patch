@@ -1,0 +1,174 @@
+From: Bert Outtier <outtierbert@gmail.com>
+Subject: [PATCH] modules: lvgl: optional rotation of the flushed output
+
+Add a LV_Z_DISPLAY_ROTATION choice (0/90/180/270). LVGL lays the screen
+out for the rotated resolution and each flushed area is rotated with
+lv_draw_rotate() into a buffer from the LVGL heap before display_write().
+For panels that scan in another orientation than the UI needs and whose
+driver cannot rotate, such as the WHY2025 badge's ST7703 (transposed
+scan, MIPI-DSI video mode).
+
+Upstream: to be submitted against Zephyr main; drop this patch when the
+pin includes it.
+---
+diff --git a/modules/lvgl/Kconfig b/modules/lvgl/Kconfig
+index a0ccc61b463..37c4f74c2be 100644
+--- a/modules/lvgl/Kconfig
++++ b/modules/lvgl/Kconfig
+@@ -121,6 +121,31 @@ config LV_Z_FLUSH_THREAD_PRIORITY
+ 
+ endif # LV_Z_FLUSH_THREAD
+ 
++choice LV_Z_DISPLAY_ROTATION
++	prompt "Display rotation"
++	default LV_Z_DISPLAY_ROTATION_0
++	help
++	  Rotate what LVGL draws before it reaches the display, for a panel
++	  mounted or scanning in another orientation than its controller's
++	  native one. LVGL lays the screen out for the rotated resolution, and
++	  each flushed area is rotated (lv_draw_rotate()) into a second buffer,
++	  taken from the LVGL heap, before display_write(). Not for monochrome
++	  displays.
++
++config LV_Z_DISPLAY_ROTATION_0
++	bool "None"
++
++config LV_Z_DISPLAY_ROTATION_90
++	bool "90 degrees"
++
++config LV_Z_DISPLAY_ROTATION_180
++	bool "180 degrees"
++
++config LV_Z_DISPLAY_ROTATION_270
++	bool "270 degrees"
++
++endchoice
++
+ config LV_Z_AREA_X_ALIGNMENT_WIDTH
+ 	int "Frame X alignment size"
+ 	default 1
+diff --git a/modules/lvgl/include/lvgl_display.h b/modules/lvgl/include/lvgl_display.h
+index 23fa42c1233..3d8aac71eed 100644
+--- a/modules/lvgl/include/lvgl_display.h
++++ b/modules/lvgl/include/lvgl_display.h
+@@ -48,6 +48,16 @@ int set_lvgl_rendering_cb(lv_display_t *display);
+ 
+ void lvgl_flush_display(struct lvgl_display_flush *request);
+ 
++#if defined(CONFIG_LV_Z_DISPLAY_ROTATION_90)
++#define LVGL_Z_DISPLAY_ROTATION LV_DISPLAY_ROTATION_90
++#elif defined(CONFIG_LV_Z_DISPLAY_ROTATION_180)
++#define LVGL_Z_DISPLAY_ROTATION LV_DISPLAY_ROTATION_180
++#elif defined(CONFIG_LV_Z_DISPLAY_ROTATION_270)
++#define LVGL_Z_DISPLAY_ROTATION LV_DISPLAY_ROTATION_270
++#else
++#define LVGL_Z_DISPLAY_ROTATION LV_DISPLAY_ROTATION_0
++#endif
++
+ #ifdef CONFIG_LV_Z_USE_ROUNDER_CB
+ void lvgl_rounder_cb(lv_event_t *e);
+ #endif
+diff --git a/modules/lvgl/lvgl.c b/modules/lvgl/lvgl.c
+index 604e8ba57ef..ef0ae1b11f1 100644
+--- a/modules/lvgl/lvgl.c
++++ b/modules/lvgl/lvgl.c
+@@ -422,6 +422,9 @@ int lvgl_init(void)
+ 		}
+ 
+ 		lv_display_set_user_data(lv_displays[i], p_disp_data);
++#if !defined(CONFIG_LV_Z_DISPLAY_ROTATION_0)
++		lv_display_set_rotation(lv_displays[i], LVGL_Z_DISPLAY_ROTATION);
++#endif
+ 		if (set_lvgl_rendering_cb(lv_displays[i]) != 0) {
+ 			LOG_ERR("Display %d not supported.", i);
+ 			return -ENOTSUP;
+diff --git a/modules/lvgl/lvgl_display.c b/modules/lvgl/lvgl_display.c
+index 2c74fb49843..2701729bf3b 100644
+--- a/modules/lvgl/lvgl_display.c
++++ b/modules/lvgl/lvgl_display.c
+@@ -10,6 +10,9 @@
+ 
+ #include "lvgl_display.h"
+ 
++#include <zephyr/logging/log.h>
++LOG_MODULE_DECLARE(lvgl, CONFIG_LV_Z_LOG_LEVEL);
++
+ #ifdef CONFIG_LV_Z_FLUSH_THREAD
+ 
+ /* There can be up to DISPLAY_COUNT flush events at the same time*/
+@@ -133,10 +136,75 @@ int set_lvgl_rendering_cb(lv_display_t *display)
+ 	return err;
+ }
+ 
++#if !defined(CONFIG_LV_Z_DISPLAY_ROTATION_0)
++/*
++ * LVGL draws in the rotated orientation and leaves rotating the result to
++ * the flush: rotate the area into a buffer of its own and move it to where
++ * it lies on the panel. LVGL starts a flush only once the previous one has
++ * completed, so one buffer serves all of them.
++ */
++static int lvgl_rotate_flush(struct lvgl_display_flush *request)
++{
++	static uint8_t *rotated;
++	static size_t rotated_size;
++	lv_display_t *display = request->display;
++	lv_color_format_t cf = lv_display_get_color_format(display);
++	uint32_t px_size = lv_color_format_get_size(cf);
++	lv_area_t area = {
++		.x1 = request->x,
++		.y1 = request->y,
++		.x2 = request->x + request->desc.width - 1,
++		.y2 = request->y + request->desc.height - 1,
++	};
++	uint32_t stride;
++	size_t size;
++
++	if (px_size == 0) {
++		LOG_ERR("Rotation needs a format of at least 8 bits per pixel");
++		return -ENOTSUP;
++	}
++
++	lv_display_rotate_area(display, &area);
++	stride = lv_draw_buf_width_to_stride(lv_area_get_width(&area), cf);
++	size = (size_t)stride * lv_area_get_height(&area);
++
++	if (size > rotated_size) {
++		lv_free(rotated);
++		rotated = lv_malloc(size);
++		if (rotated == NULL) {
++			rotated_size = 0;
++			LOG_ERR("No memory for a %zu byte rotation buffer", size);
++			return -ENOMEM;
++		}
++		rotated_size = size;
++	}
++
++	lv_draw_rotate(request->buf, rotated, request->desc.width, request->desc.height,
++		       request->desc.pitch * px_size, stride, lv_display_get_rotation(display), cf);
++
++	request->buf = rotated;
++	request->x = area.x1;
++	request->y = area.y1;
++	request->desc.width = lv_area_get_width(&area);
++	request->desc.height = lv_area_get_height(&area);
++	request->desc.pitch = stride / px_size;
++	request->desc.buf_size = size;
++
++	return 0;
++}
++#endif
++
+ void lvgl_flush_display(struct lvgl_display_flush *request)
+ {
+ 	struct lvgl_disp_data *data =
+ 		(struct lvgl_disp_data *)lv_display_get_user_data(request->display);
++
++#if !defined(CONFIG_LV_Z_DISPLAY_ROTATION_0)
++	if (lvgl_rotate_flush(request) != 0) {
++		lv_display_flush_ready(request->display);
++		return;
++	}
++#endif
+ #ifdef CONFIG_LV_Z_FLUSH_THREAD
+ 	/*
+ 	 * LVGL will only start a flush once the previous one is complete,
