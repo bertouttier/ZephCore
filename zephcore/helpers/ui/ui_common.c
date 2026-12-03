@@ -404,8 +404,9 @@ __weak void ui_set_radio_available(bool available)
 }
 
 /* ========== Low-battery warning screen ==========
- * The policy itself is app/PowerPolicy.cpp. */
-#ifdef CONFIG_ZEPHCORE_UI_DISPLAY
+ * The policy itself is app/PowerPolicy.cpp. The LVGL UI draws its own
+ * (helpers/ui-lvgl/ui_lvgl.c): LVGL owns the display there. */
+#if defined(CONFIG_ZEPHCORE_UI_DISPLAY) && !defined(CONFIG_ZEPHCORE_UI_DESIGN_LVGL)
 void ui_show_low_battery(bool hold)
 {
 	/* Wake the panel (OLED may be blanked by auto-off; EPD is always
