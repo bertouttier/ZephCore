@@ -447,6 +447,11 @@ else()
   message(STATUS "ZephCore Battery: generic LiPo curve")
 endif()
 
+# ========== Keyboard matrix to ASCII codes (QWERTY keyboards) ==========
+if(CONFIG_INPUT AND CONFIG_DT_HAS_ZEPHCORE_ASCII_KEYMAP_ENABLED)
+  target_sources(app PRIVATE helpers/input/ascii_keymap.c)
+endif()
+
 # ========== I2C keypad (boards whose only input is a keyboard) ==========
 if(CONFIG_INPUT AND CONFIG_DT_HAS_ZEPHCORE_STC8H_KEYPAD_ENABLED)
   target_sources_ifdef(CONFIG_ZEPHCORE_UI_DISPLAY app PRIVATE

@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: MIT
+
+description: |
+  Keyboard matrix to ZephCore key codes, with a Shift layer.
+
+  A child of a keyboard matrix driver that reports row-column events
+  (INPUT_ABS_X = column, INPUT_ABS_Y = row, INPUT_BTN_TOUCH = pressed), as
+  Zephyr's kbd-matrix drivers and the TI TCA8418 driver do. Use it instead of
+  Zephyr's input-keymap on a QWERTY keyboard: printable keys become ZephCore's
+  ASCII codes (helpers/input/zephcore_input_ascii.h: 0x300 + the character),
+  everything else is reported with its INPUT_KEY_* code, press and release as
+  they happen.
+
+  A key whose keymap code is INPUT_KEY_LEFTSHIFT or INPUT_KEY_RIGHTSHIFT is a
+  Shift key: while one is held, a key's shift-keymap code is used, or, for a
+  lower case letter without one, its upper case. A printable key reports
+  press and release together on the press, like ZephCore's other keypads.
+
+  Example, for the key in row 2, column 1 typing q / Q and row 0, column 8
+  typing 0 / ):
+
+    keymap = <MATRIX_KEY(2, 1, (0x300 + 'q')) MATRIX_KEY(0, 8, (0x300 + '0'))>;
+    shift-keymap = <MATRIX_KEY(0, 8, (0x300 + ')'))>;
+
+compatible: "zephcore,ascii-keymap"
+
+properties:
+  keymap:
+    type: array
+    required: true
+    description: Codes without Shift, with the MATRIX_KEY() macro.
+
+  shift-keymap:
+    type: array
+    description: |
+      Codes with Shift held, with the MATRIX_KEY() macro. Keys not listed
+      use their keymap code (upper case for a lower case letter).
+
+  row-size:
+    type: int
+    required: true
+    description: Number of rows of the matrix.
+
+  col-size:
+    type: int
+    required: true
+    description: Number of columns of the matrix.
