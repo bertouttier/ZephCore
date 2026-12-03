@@ -1,0 +1,48 @@
+From: Bert Outtier <outtierbert@gmail.com>
+Subject: [PATCH] soc: espressif: esp32p4: set the L2 cache size before .bss
+
+Zephyr's ESP32-P4 support never programs the L2 cache size:
+cache_hal_init() enables the caches, and CONFIG_ESP32_CACHE_L2_SIZE only
+shapes the linker's memory map. On pre-v3 silicon the L2 cache is carved
+from the top of HP SRAM, and the ROM leaves it larger than the 128 KB
+default (256 KB on a v1.0 chip, the WHY2025 badge's). An image whose .bss
+reaches 0x4ff80000 then shares that memory with the cache: arch_bss_zero()
+does not clear it and cache fills overwrite it. On the badge the LVGL
+companion (internal SRAM 96.7% full) lost the DSI display driver's state
+this way before main(); a 300 KB .bss buffer showed 17 changed pages
+right after boot, none with this change.
+
+Program the L2 cache mode (ROM calls only) before arch_bss_zero().
+
+Upstream: the same change against Zephyr main (CONFIG_SOC_ESP32P4_CACHE_*
+names) is to be submitted; drop this patch when the pin includes it.
+---
+diff --git a/soc/espressif/common/loader.c b/soc/espressif/common/loader.c
+index b15855759f5..94ba216119e 100644
+--- a/soc/espressif/common/loader.c
++++ b/soc/espressif/common/loader.c
+@@ -375,6 +375,24 @@ static void boot_start(void)
+ /* Entered from start.S, which has set up gp, the stack and the vector table. */
+ void start_riscv(void)
+ {
++#if defined(CONFIG_SOC_SERIES_ESP32P4)
++	/*
++	 * Give the L2 cache the size the memory map was linked for before
++	 * anything touches .bss. On pre-v3 silicon the L2 cache is carved from
++	 * the top of HP SRAM, and the ROM may leave it larger than
++	 * CONFIG_ESP32_CACHE_L2_SIZE (256 KB on a v1.0 chip): the top of .bss
++	 * then shares memory with the cache, is not cleared by arch_bss_zero()
++	 * and is overwritten by cache fills. Only ROM code runs here, nothing
++	 * that uses .bss.
++	 */
++	Cache_Set_L2_Cache_Mode(CONFIG_ESP32_CACHE_L2_SIZE == 0x20000   ? CACHE_SIZE_128K
++				: CONFIG_ESP32_CACHE_L2_SIZE == 0x40000 ? CACHE_SIZE_256K
++									: CACHE_SIZE_512K,
++				CACHE_8WAYS_ASSOC,
++				CONFIG_ESP32_CACHE_L2_LINE_SIZE == 64 ? CACHE_LINE_SIZE_64B
++								      : CACHE_LINE_SIZE_128B);
++	Cache_Invalidate_All(CACHE_MAP_L2_CACHE);
++#endif
+ 	arch_bss_zero();
+ 
+ 	boot_start();
