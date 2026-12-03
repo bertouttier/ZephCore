@@ -20,5 +20,5 @@
 # (2 MB QSPI quad) need nothing — QUAD is the upstream default.
 
 config ESP_SPIRAM
-	default y if (SOC_SERIES_ESP32 || SOC_SERIES_ESP32S2 || SOC_SERIES_ESP32S3 || SOC_SERIES_ESP32C5) && \
+	default y if (SOC_SERIES_ESP32 || SOC_SERIES_ESP32S2 || SOC_SERIES_ESP32S3 || SOC_SERIES_ESP32C5 || SOC_SERIES_ESP32P4) && \
 		"$(dt_node_int_prop_int,$(dt_nodelabel_path,psram0),size)" != 0
