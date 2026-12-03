@@ -115,7 +115,7 @@ struct ui_model {
 	char node_name[NAME_LEN];
 	uint32_t epoch;
 	int64_t epoch_at_ms;
-	int8_t tz;
+	int16_t tz; /* minutes east of UTC */
 	uint16_t batt_mv;
 	uint8_t batt_pct;
 	uint32_t freq_hz;
@@ -310,13 +310,13 @@ static uint32_t model_now_epoch(const struct ui_model *m)
 	return m->epoch + (uint32_t)((k_uptime_get() - m->epoch_at_ms) / 1000);
 }
 
-static void fmt_hm(char *out, size_t len, uint32_t epoch, int8_t tz)
+static void fmt_hm(char *out, size_t len, uint32_t epoch, int16_t tz)
 {
 	if (epoch < EPOCH_VALID) {
 		copy_str(out, len, "");
 		return;
 	}
-	uint32_t local = epoch + (int32_t)tz * 3600;
+	uint32_t local = epoch + (int32_t)tz * 60;
 
 	snprintf(out, len, "%02u:%02u", (unsigned)((local / 3600) % 24), (unsigned)((local / 60) % 60));
 }
@@ -1262,10 +1262,10 @@ void ui_set_clock(uint32_t epoch)
 	mark(D_CLOCK);
 }
 
-void ui_set_tz(int8_t hours)
+void ui_set_tz(int16_t minutes)
 {
 	K_SPINLOCK(&model_lock) {
-		model.tz = hours;
+		model.tz = minutes;
 	}
 	mark(D_CLOCK | D_MSGS);
 }
