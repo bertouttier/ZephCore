@@ -34,7 +34,7 @@ LOG_MODULE_REGISTER(zephcore_sensors, CONFIG_ZEPHCORE_SENSORS_LOG_LEVEL);
 /* What a part measures, which decides the channels read. */
 enum sensor_kind {
 	KIND_TEMP_HUMIDITY,  /* SHTC3, AHT20, SHT4x, SHT3xD */
-	KIND_TEMP_HUM_PRESS, /* BME280, BME680 (+ altitude) */
+	KIND_TEMP_HUM_PRESS, /* BME280, BME680, BME690 (+ altitude) */
 	KIND_PRESSURE,       /* LPS22HB, BMP388, SPA06: pressure + die temperature */
 	KIND_PRESSURE_ALT,   /* BMP280: pressure + temperature + altitude, as upstream */
 	KIND_BOARD_ANALOG,   /* T1000-E NTC + photocell */
@@ -133,6 +133,7 @@ int env_sensors_init(void)
 	probe(NODE_DEV(bme280), KIND_TEMP_HUM_PRESS, "BME280/BMP280");
 	probe(NODE_DEV(bme280_alt), KIND_TEMP_HUM_PRESS, "BME280/BMP280 at 0x77");
 	probe(NODE_DEV(bme680), KIND_TEMP_HUM_PRESS, "BME680");
+	probe(NODE_DEV(bme690), KIND_TEMP_HUM_PRESS, "BME690");
 	probe(NODE_DEV(lps22hb), KIND_PRESSURE, "LPS22HB");
 	probe(NODE_DEV(bmp280), KIND_PRESSURE_ALT, "BMP280");
 	probe(NODE_DEV(bmp388), KIND_PRESSURE, "BMP388");
